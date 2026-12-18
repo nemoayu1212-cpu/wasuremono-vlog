@@ -18,23 +18,39 @@ import {
   runTransaction
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 
-const VETERAN_LIMIT = 10; // #1〜#10 を古参表示
+const VETERAN_LIMIT = 10;
 
-const app = initializeApp(window.FIREBASE_CONFIG);
-const auth = getAuth(app);
-const db = getDatabase(app);
-const provider = new GoogleAuthProvider();
+const statusNotice = document.getElementById("statusNotice");
+function showNotice(msg) {
+  statusNotice.textContent = msg;
+  statusNotice.classList.remove("hidden");
+}
 
-// State
+const cfg = window.FIREBASE_CONFIG || {};
+const firebaseReady = Boolean(cfg.apiKey && cfg.databaseURL && !String(cfg.apiKey).startsWith("YOUR_"));
+
+let app = null;
+let auth = null;
+let db = null;
+let provider = null;
+
+if (firebaseReady) {
+  app = initializeApp(cfg);
+  auth = getAuth(app);
+  db = getDatabase(app);
+  provider = new GoogleAuthProvider();
+} else {
+  showNotice("config.js が未設定のため閲覧モード（オフライン表示）です。Firebase設定を入れるとログインと投稿が動きます。");
+}
+
 let currentUser = null;
 let allPosts = {};
 let allUsers = {};
 let allFollows = {};
 let allTrends = {};
-let activeTab = "posts";
 let searchQuery = "";
 let viewingProfileUid = null;
-let activePostNumber = null; // #1, #2... の専用ページ表示用
+let activePostNumber = null;
 let pendingImageDataUrl = "";
 
 // Elements
@@ -56,18 +72,10 @@ const copyDataBtn = document.getElementById("copyDataBtn");
 const searchInput = document.getElementById("searchInput");
 const searchBtn = document.getElementById("searchBtn");
 const clearSearchBtn = document.getElementById("clearSearchBtn");
-const tabBtns = document.querySelectorAll(".tab-btn");
-
-const postsSection = document.getElementById("postsSection");
-const usersSection = document.getElementById("usersSection");
-const postsList = document.getElementById("postsList");
-const usersList = document.getElementById("usersList");
-const postCount = document.getElementById("postCount");
-const userCount = document.getElementById("userCount");
-const feedHeading = document.getElementById("feedHeading");
-
 const trendingWordsList = document.getElementById("trendingWordsList");
-const rankingList = document.getElementById("rankingList");
+const feedHeading = document.getElementById("feedHeading");
+const postCount = document.getElementById("postCount");
+const postsList = document.getElementById("postsList");
 
 const postModal = document.getElementById("postModal");
 const postModalTitle = document.getElementById("postModalTitle");
@@ -97,7 +105,6 @@ const editBio = document.getElementById("editBio");
 const profilePostsHeading = document.getElementById("profilePostsHeading");
 const profilePostsList = document.getElementById("profilePostsList");
 
-// Utilities
 function escapeHtml(str) {
   return String(str || "")
     .replaceAll("&", "&amp;")
@@ -140,221 +147,48 @@ function getPostUrl(num) {
   return `${location.origin}${location.pathname}#${num}`;
 }
 
-function renderNumberBadge(num) {
-  if (!num) return "";
-  const isVeteran = Number(num) <= VETERAN_LIMIT;
-  return `
-    <a class="num-pill ${isVeteran ? "veteran" : ""}" href="#${num}" title="専用ページを開く">
-      #${num}${isVeteran ? " 古参" : ""}
-    </a>
-  `;
-}
-
-function syncRouteMode() {
-  activePostNumber = parseHashNumber();
-  const isDetail = activePostNumber !== null;
-  detailSection.classList.toggle("hidden", !isDetail);
-  mainFeedWrap.classList.toggle("hidden", isDetail);
-  if (isDetail) {
-    renderDetailPage();
-  }
-}
-
-window.addEventListener("hashchange", syncRouteMode);
-
-async function recordTrendWord(word) {
-  if (!currentUser || !word || word.length > 30) return;
-  const key = safeKey(word);
-  if (!key) return;
-  const wordRef = ref(db, `trends/${key}`);
-  await runTransaction(wordRef, (cur) => {
-    if (!cur) return { word: word.trim(), count: 1, updatedAt: Date.now() };
-    return { ...cur, count: (cur.count || 0) + 1, updatedAt: Date.now() };
-  }).catch(() => {});
-}
-
 function openModal(el) {
   el.classList.remove("hidden");
 }
-
 function closeModal(el) {
   el.classList.add("hidden");
 }
 
 document.querySelectorAll("[data-close]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    closeModal(document.getElementById(btn.dataset.close));
-  });
+  btn.addEventListener("click", () => closeModal(document.getElementById(btn.dataset.close)));
 });
 
-// Auth
-onAuthStateChanged(auth, async (user) => {
-  currentUser = user;
-  if (user) {
-    loginBtn.classList.add("hidden");
-    userControls.classList.remove("hidden");
-    headerAvatar.src = user.photoURL || "";
-
-    const userRef = ref(db, `users/${user.uid}`);
-    const snap = await get(userRef);
-    if (!snap.exists()) {
-      await set(userRef, {
-        uid: user.uid,
-        displayName: user.displayName || "名無しの雑談くん",
-        photoURL: user.photoURL || "",
-        bio: "",
-        updatedAt: Date.now()
-      });
-    } else {
-      await update(userRef, {
-        photoURL: user.photoURL || snap.val().photoURL || ""
-      });
-    }
-  } else {
-    loginBtn.classList.remove("hidden");
-    userControls.classList.add("hidden");
-  }
-  renderAll();
-});
-
+// Auth buttons (always bound)
 loginBtn.addEventListener("click", async () => {
+  if (!firebaseReady) return showNotice("config.js に Firebase の設定を入力してください。");
   try {
     await signInWithPopup(auth, provider);
   } catch (err) {
-    alert("ログインに失敗しました: " + err.message);
+    showNotice("ログインに失敗しました: " + err.message);
   }
 });
 
 logoutBtn.addEventListener("click", async () => {
+  if (!firebaseReady) return;
   await signOut(auth);
   closeModal(profileModal);
 });
 
-// Realtime DB Listeners
-onValue(ref(db, "posts"), (snap) => {
-  allPosts = snap.val() || {};
-  renderPosts();
-  renderRanking();
-  renderDetailPage();
-  if (!profileModal.classList.contains("hidden") && viewingProfileUid) {
-    renderProfileModal(viewingProfileUid);
-  }
-});
-
-onValue(ref(db, "users"), (snap) => {
-  allUsers = snap.val() || {};
-  renderUsers();
-  renderPosts();
-  renderDetailPage();
-  if (!profileModal.classList.contains("hidden") && viewingProfileUid) {
-    renderProfileModal(viewingProfileUid);
-  }
-});
-
-onValue(ref(db, "follows"), (snap) => {
-  allFollows = snap.val() || {};
-  renderUsers();
-  if (!profileModal.classList.contains("hidden") && viewingProfileUid) {
-    renderProfileModal(viewingProfileUid);
-  }
-});
-
-onValue(ref(db, "trends"), (snap) => {
-  allTrends = snap.val() || {};
-  renderTrends();
-});
-
-// Detail page actions
-backToListBtn.addEventListener("click", () => {
-  history.pushState("", document.title, location.pathname + location.search);
-  syncRouteMode();
-});
-
-copyUrlBtn.addEventListener("click", async () => {
-  if (!activePostNumber) return;
-  await navigator.clipboard.writeText(getPostUrl(activePostNumber));
-  alert("専用ページのURLをコピーしました！");
-});
-
-copyDataBtn.addEventListener("click", async () => {
-  if (!activePostNumber) return;
-  const post = getPostByNumber(activePostNumber);
-  if (!post) return;
-  const payload = JSON.stringify(
-    {
-      number: post.postNumber,
-      veteran: Number(post.postNumber) <= VETERAN_LIMIT,
-      url: getPostUrl(post.postNumber),
-      title: post.title,
-      body: post.body,
-      publicData: post.publicData || "",
-      mediaType: post.mediaType || "none",
-      mediaUrl: post.mediaUrl || "",
-      createdAt: post.createdAt
-    },
-    null,
-    2
-  );
-  await navigator.clipboard.writeText(payload);
-  alert("公開データをコピーしました！");
-});
-
-function renderDetailPage() {
-  if (activePostNumber === null) return;
-  const post = getPostByNumber(activePostNumber);
-  detailCardWrap.innerHTML = "";
-
-  if (!Object.keys(allPosts).length) {
-    detailCardWrap.innerHTML = `<div class="card"><p class="muted">読み込み中...</p></div>`;
-    return;
-  }
-  if (!post) {
-    detailCardWrap.innerHTML = `<div class="card"><p class="muted">#${activePostNumber} のデータは見つかりませんでした。</p></div>`;
-    return;
-  }
-  document.title = `#${post.postNumber} ${post.title} - 雑談くん!`;
-  detailCardWrap.appendChild(createPostCardElement(post, true, true));
-}
-
-// Search & Tabs
-homeBtn.addEventListener("click", () => {
-  if (location.hash) {
-    history.pushState("", document.title, location.pathname + location.search);
-    syncRouteMode();
-  }
-  searchQuery = "";
-  searchInput.value = "";
-  clearSearchBtn.classList.add("hidden");
-  switchTab("posts");
-});
-
-function switchTab(tab) {
-  activeTab = tab;
-  tabBtns.forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-  postsSection.classList.toggle("hidden", tab !== "posts");
-  usersSection.classList.toggle("hidden", tab !== "users");
-}
-
-tabBtns.forEach((btn) => {
-  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
-});
-
+// Search buttons (always bound)
 function runSearch() {
   searchQuery = searchInput.value.trim();
   clearSearchBtn.classList.toggle("hidden", !searchQuery);
 
-  // #1 のように番号検索されたら専用ページへ移動
   const numMatch = searchQuery.match(/^#?(\d+)$/);
   if (numMatch && getPostByNumber(Number(numMatch[1]))) {
     location.hash = `#${Number(numMatch[1])}`;
     return;
   }
 
-  if (searchQuery && currentUser) {
+  if (searchQuery && currentUser && firebaseReady) {
     recordTrendWord(searchQuery);
   }
   renderPosts();
-  renderUsers();
 }
 
 searchBtn.addEventListener("click", runSearch);
@@ -367,10 +201,61 @@ clearSearchBtn.addEventListener("click", () => {
   searchInput.value = "";
   clearSearchBtn.classList.add("hidden");
   renderPosts();
-  renderUsers();
 });
 
-// Media input toggle
+homeBtn.addEventListener("click", () => {
+  if (location.hash) {
+    history.pushState("", document.title, location.pathname + location.search);
+    syncRouteMode();
+  }
+  searchQuery = "";
+  searchInput.value = "";
+  clearSearchBtn.classList.add("hidden");
+  renderPosts();
+});
+
+// Detail routing
+function syncRouteMode() {
+  activePostNumber = parseHashNumber();
+  const isDetail = activePostNumber !== null;
+  detailSection.classList.toggle("hidden", !isDetail);
+  mainFeedWrap.classList.toggle("hidden", isDetail);
+  if (isDetail) renderDetailPage();
+}
+window.addEventListener("hashchange", syncRouteMode);
+
+backToListBtn.addEventListener("click", () => {
+  history.pushState("", document.title, location.pathname + location.search);
+  syncRouteMode();
+});
+
+copyUrlBtn.addEventListener("click", async () => {
+  if (!activePostNumber) return;
+  await navigator.clipboard.writeText(getPostUrl(activePostNumber));
+  showNotice("URLをコピーしました。");
+});
+
+copyDataBtn.addEventListener("click", async () => {
+  if (!activePostNumber) return;
+  const post = getPostByNumber(activePostNumber);
+  if (!post) return;
+  await navigator.clipboard.writeText(JSON.stringify(post, null, 2));
+  showNotice("公開データをコピーしました。");
+});
+
+function renderDetailPage() {
+  if (activePostNumber === null) return;
+  const post = getPostByNumber(activePostNumber);
+  detailCardWrap.innerHTML = "";
+  if (!post) {
+    detailCardWrap.innerHTML = `<p class="muted">#${activePostNumber} のデータは見つかりません。</p>`;
+    return;
+  }
+  document.title = `#${post.postNumber} ${post.title} - ブログ君`;
+  detailCardWrap.appendChild(createEntryElement(post, true, true));
+}
+
+// Media inputs
 mediaType.addEventListener("change", () => {
   const val = mediaType.value;
   mediaUrlWrap.classList.toggle("hidden", val === "none");
@@ -381,25 +266,19 @@ mediaType.addEventListener("change", () => {
 
 imageFileInput.addEventListener("change", () => {
   const file = imageFileInput.files?.[0];
-  if (!file) {
-    pendingImageDataUrl = "";
-    return;
-  }
+  if (!file) return;
   if (file.size > 350 * 1024) {
-    alert("画像サイズが大きすぎます（350KB以下にしてください）。URL貼り付けも使えます。");
+    showNotice("画像は350KB以下にしてください。");
     imageFileInput.value = "";
     return;
   }
   const reader = new FileReader();
-  reader.onload = () => {
-    pendingImageDataUrl = String(reader.result || "");
-  };
+  reader.onload = () => { pendingImageDataUrl = String(reader.result || ""); };
   reader.readAsDataURL(file);
 });
 
-// Open Post Modal
 openPostModalBtn.addEventListener("click", () => {
-  if (!currentUser) return alert("投稿するにはGoogleログインが必要です。");
+  if (!currentUser) return showNotice("投稿するにはGoogleログインが必要です。");
   postModalTitle.textContent = "新規投稿";
   editPostId.value = "";
   postForm.reset();
@@ -409,148 +288,114 @@ openPostModalBtn.addEventListener("click", () => {
   openModal(postModal);
 });
 
-// Submit Post (Create / Edit)
+async function recordTrendWord(word) {
+  if (!currentUser || !db || !word || word.length > 30) return;
+  const wordRef = ref(db, `trends/${safeKey(word)}`);
+  await runTransaction(wordRef, (cur) => {
+    if (!cur) return { word: word.trim(), count: 1, updatedAt: Date.now() };
+    return { ...cur, count: (cur.count || 0) + 1, updatedAt: Date.now() };
+  }).catch(() => {});
+}
+
 postForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!currentUser) return alert("Googleログインが必要です。");
+  if (!currentUser || !db) return;
 
   const title = postTitle.value.trim();
   const body = postBody.value.trim();
   const dataText = publicData.value.trim();
   const type = mediaType.value;
   const finalMediaUrl =
-    type === "image" && pendingImageDataUrl
-      ? pendingImageDataUrl
-      : type === "none"
-      ? ""
-      : mediaUrl.value.trim();
+    type === "image" && pendingImageDataUrl ? pendingImageDataUrl : type === "none" ? "" : mediaUrl.value.trim();
 
   const id = editPostId.value;
   if (id) {
     await update(ref(db, `posts/${id}`), {
-      title,
-      body,
-      publicData: dataText,
-      mediaType: type,
-      mediaUrl: finalMediaUrl,
-      updatedAt: Date.now()
+      title, body, publicData: dataText, mediaType: type, mediaUrl: finalMediaUrl, updatedAt: Date.now()
     });
   } else {
-    // 連番採番（#1, #2, #3...）
-    const counterRef = ref(db, "counter/lastPostNumber");
-    const tx = await runTransaction(counterRef, (cur) => (cur || 0) + 1);
+    const tx = await runTransaction(ref(db, "counter/lastPostNumber"), (cur) => (cur || 0) + 1);
     const nextNumber = tx.snapshot.val();
-
     const newRef = push(ref(db, "posts"));
     await set(newRef, {
       id: newRef.key,
       postNumber: nextNumber,
       authorUid: currentUser.uid,
-      title,
-      body,
-      publicData: dataText,
-      mediaType: type,
-      mediaUrl: finalMediaUrl,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
+      title, body, publicData: dataText,
+      mediaType: type, mediaUrl: finalMediaUrl,
+      createdAt: Date.now(), updatedAt: Date.now(),
       likes: {}
     });
-
     location.hash = `#${nextNumber}`;
   }
 
   for (const tag of extractHashtags(body)) {
     await recordTrendWord(tag);
   }
-
   closeModal(postModal);
 });
 
-// Render helpers
 function renderMedia(post) {
   if (!post.mediaUrl || post.mediaType === "none") return "";
   const url = escapeHtml(post.mediaUrl);
-  if (post.mediaType === "image") {
-    return `<div class="post-media"><img src="${url}" alt="投稿画像" loading="lazy" /></div>`;
-  }
-  if (post.mediaType === "audio") {
-    return `<div class="post-media"><audio src="${url}" controls preload="metadata"></audio></div>`;
-  }
-  if (post.mediaType === "video") {
-    return `<div class="post-media"><video src="${url}" controls preload="metadata"></video></div>`;
-  }
+  if (post.mediaType === "image") return `<div class="entry-media"><img src="${url}" alt="" loading="lazy" /></div>`;
+  if (post.mediaType === "audio") return `<div class="entry-media"><audio src="${url}" controls preload="metadata"></audio></div>`;
+  if (post.mediaType === "video") return `<div class="entry-media"><video src="${url}" controls preload="metadata"></video></div>`;
   return "";
 }
 
-function createPostCardElement(post, showOwnerControls = false, isDetail = false) {
+function createEntryElement(post, showOwnerControls = false, isDetail = false) {
   const author = allUsers[post.authorUid] || {};
   const authorName = author.displayName || "ユーザー";
-  const avatar = author.photoURL || "";
   const isOwner = currentUser && currentUser.uid === post.authorUid;
   const likesObj = post.likes || {};
   const likesCount = Object.keys(likesObj).length;
   const isLiked = currentUser && Boolean(likesObj[currentUser.uid]);
+  const isVeteran = Number(post.postNumber) <= VETERAN_LIMIT;
 
-  const card = document.createElement("article");
-  card.className = "post-card";
-  card.innerHTML = `
-    <div class="post-meta">
-      <div class="post-meta-left">
-        ${renderNumberBadge(post.postNumber)}
-        <button class="author-btn" data-user="${escapeHtml(post.authorUid)}">
-          <img src="${escapeHtml(avatar)}" alt="" class="avatar-xs" />
+  const el = document.createElement("article");
+  el.className = "entry";
+  el.innerHTML = `
+    <div class="entry-meta">
+      <div class="entry-meta-left">
+        ${post.postNumber ? `<a class="num-link ${isVeteran ? "veteran" : ""}" href="#${post.postNumber}">#${post.postNumber}${isVeteran ? " 古参" : ""}</a>` : ""}
+        <button type="button" class="author-link">
+          <img src="${escapeHtml(author.photoURL || "")}" alt="" class="avatar-xs" />
           <span>${escapeHtml(authorName)}</span>
         </button>
       </div>
       <span class="muted">${formatDate(post.createdAt)}</span>
     </div>
-    <h3 class="post-title">${escapeHtml(post.title)}</h3>
-    <p class="post-body">${escapeHtml(post.body)}</p>
-    ${
-      post.publicData
-        ? `<div class="public-data-box"><span class="public-data-label">公開データ</span><pre>${escapeHtml(post.publicData)}</pre></div>`
-        : ""
-    }
+    <h3 class="entry-title">${escapeHtml(post.title)}</h3>
+    <p class="entry-body">${escapeHtml(post.body)}</p>
+    ${post.publicData ? `<pre class="data-pre">${escapeHtml(post.publicData)}</pre>` : ""}
     ${renderMedia(post)}
-    <div class="post-footer">
-      <div class="post-actions">
-        <button class="btn ${isLiked ? "btn-primary" : "btn-secondary"} like-btn" data-id="${escapeHtml(post.id)}">
-          ♥ いいね ${likesCount}
-        </button>
-        ${
-          !isDetail && post.postNumber
-            ? `<a class="btn btn-ghost" href="#${post.postNumber}">専用ページを開く</a>`
-            : ""
-        }
+    <div class="entry-foot">
+      <div class="entry-actions">
+        <button type="button" class="btn ${isLiked ? "btn-accent" : "btn-line"} like-btn">♥ ${likesCount}</button>
+        ${!isDetail && post.postNumber ? `<a class="btn btn-line" href="#${post.postNumber}">専用ページ</a>` : ""}
       </div>
-      ${
-        isOwner && showOwnerControls
-          ? `
-        <div class="post-actions">
-          <button class="btn btn-secondary edit-btn" data-id="${escapeHtml(post.id)}">編集</button>
-          <button class="btn btn-danger delete-btn" data-id="${escapeHtml(post.id)}">削除</button>
+      ${isOwner && showOwnerControls ? `
+        <div class="entry-actions">
+          <button type="button" class="btn btn-line edit-btn">編集</button>
+          <button type="button" class="btn btn-danger delete-btn">削除</button>
         </div>
-      `
-          : ""
-      }
+      ` : ""}
     </div>
   `;
 
-  card.querySelector(".author-btn").addEventListener("click", () => {
-    openProfileModal(post.authorUid);
-  });
-
-  card.querySelector(".like-btn").addEventListener("click", async () => {
-    if (!currentUser) return alert("いいねするにはGoogleログインが必要です。");
+  el.querySelector(".author-link").addEventListener("click", () => openProfileModal(post.authorUid));
+  el.querySelector(".like-btn").addEventListener("click", async () => {
+    if (!currentUser || !db) return showNotice("いいねするにはGoogleログインが必要です。");
     const likeRef = ref(db, `posts/${post.id}/likes/${currentUser.uid}`);
     if (isLiked) await remove(likeRef);
     else await set(likeRef, true);
   });
 
-  const editBtn = card.querySelector(".edit-btn");
+  const editBtn = el.querySelector(".edit-btn");
   if (editBtn) {
     editBtn.addEventListener("click", () => {
-      postModalTitle.textContent = `投稿を編集（#${post.postNumber || ""}）`;
+      postModalTitle.textContent = `編集（#${post.postNumber || ""}）`;
       editPostId.value = post.id;
       postTitle.value = post.title || "";
       postBody.value = post.body || "";
@@ -565,10 +410,10 @@ function createPostCardElement(post, showOwnerControls = false, isDetail = false
     });
   }
 
-  const deleteBtn = card.querySelector(".delete-btn");
+  const deleteBtn = el.querySelector(".delete-btn");
   if (deleteBtn) {
     deleteBtn.addEventListener("click", async () => {
-      if (!confirm("この投稿を削除しますか？")) return;
+      if (!db || !confirm("削除しますか？")) return;
       await remove(ref(db, `posts/${post.id}`));
       if (isDetail) {
         history.pushState("", document.title, location.pathname + location.search);
@@ -576,8 +421,7 @@ function createPostCardElement(post, showOwnerControls = false, isDetail = false
       }
     });
   }
-
-  return card;
+  return el;
 }
 
 function renderPosts() {
@@ -587,9 +431,8 @@ function renderPosts() {
     .filter((p) => {
       if (!q) return true;
       const authorName = (allUsers[p.authorUid]?.displayName || "").toLowerCase();
-      const numStr = p.postNumber ? `#${p.postNumber}` : "";
       return (
-        numStr.includes(q) ||
+        String(p.postNumber ? `#${p.postNumber}` : "").includes(q) ||
         (p.title || "").toLowerCase().includes(q) ||
         (p.body || "").toLowerCase().includes(q) ||
         (p.publicData || "").toLowerCase().includes(q) ||
@@ -597,149 +440,46 @@ function renderPosts() {
       );
     });
 
-  feedHeading.textContent = q ? `「${searchQuery}」の検索結果` : "最新の雑談";
+  feedHeading.textContent = q ? `「${searchQuery}」の検索結果` : "記事一覧";
   postCount.textContent = `${list.length}件`;
   postsList.innerHTML = "";
-
   if (!list.length) {
-    postsList.innerHTML = `<p class="muted">該当する投稿はありません。</p>`;
+    postsList.innerHTML = `<p class="muted">該当する記事はありません。</p>`;
     return;
   }
-
-  list.forEach((post) => postsList.appendChild(createPostCardElement(post, false, false)));
-}
-
-function getFollowerCount(uid) {
-  return Object.values(allFollows).filter((map) => map && map[uid]).length;
-}
-
-function getFollowingCount(uid) {
-  return Object.keys(allFollows[uid] || {}).length;
-}
-
-function renderUsers() {
-  const q = searchQuery.toLowerCase();
-  const list = Object.values(allUsers).filter((u) => {
-    if (!q) return true;
-    return (
-      (u.displayName || "").toLowerCase().includes(q) ||
-      (u.bio || "").toLowerCase().includes(q)
-    );
-  });
-
-  userCount.textContent = `${list.length}人`;
-  usersList.innerHTML = "";
-
-  if (!list.length) {
-    usersList.innerHTML = `<p class="muted">該当するユーザーはいません。</p>`;
-    return;
-  }
-
-  list.forEach((u) => {
-    const isMe = currentUser && currentUser.uid === u.uid;
-    const isFollowing = currentUser && Boolean(allFollows[currentUser.uid]?.[u.uid]);
-
-    const card = document.createElement("div");
-    card.className = "user-card";
-    card.innerHTML = `
-      <div class="user-card-left">
-        <img src="${escapeHtml(u.photoURL || "")}" alt="" class="avatar-sm" />
-        <div>
-          <h3>${escapeHtml(u.displayName || "ユーザー")}</h3>
-          <p>${escapeHtml(u.bio || "自己紹介なし")} ・ フォロワー ${getFollowerCount(u.uid)}</p>
-        </div>
-      </div>
-      <div>
-        ${
-          isMe
-            ? `<button class="btn btn-secondary info-btn">Account Info</button>`
-            : `
-          <button class="btn ${isFollowing ? "btn-secondary" : "btn-primary"} follow-btn">
-            ${isFollowing ? "フォロー中" : "フォロー"}
-          </button>
-        `
-        }
-      </div>
-    `;
-
-    card.querySelector(".user-card-left").addEventListener("click", () => openProfileModal(u.uid));
-
-    const infoBtn = card.querySelector(".info-btn");
-    if (infoBtn) infoBtn.addEventListener("click", () => openProfileModal(u.uid));
-
-    const followBtn = card.querySelector(".follow-btn");
-    if (followBtn) {
-      followBtn.addEventListener("click", async () => {
-        if (!currentUser) return alert("フォローするにはGoogleログインが必要です。");
-        const fRef = ref(db, `follows/${currentUser.uid}/${u.uid}`);
-        if (isFollowing) await remove(fRef);
-        else await set(fRef, true);
-      });
-    }
-
-    usersList.appendChild(card);
-  });
+  list.forEach((p) => postsList.appendChild(createEntryElement(p, false, false)));
 }
 
 function renderTrends() {
-  const list = Object.values(allTrends)
-    .sort((a, b) => (b.count || 0) - (a.count || 0))
-    .slice(0, 12);
-
+  const list = Object.values(allTrends).sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 10);
   trendingWordsList.innerHTML = "";
   if (!list.length) {
-    trendingWordsList.innerHTML = `<span class="muted">まだデータがありません</span>`;
+    trendingWordsList.innerHTML = `<span class="muted">まだありません</span>`;
     return;
   }
-
   list.forEach((item) => {
     const btn = document.createElement("button");
-    btn.className = "tag-chip";
+    btn.type = "button";
+    btn.className = "chip";
     btn.textContent = `#${item.word} (${item.count})`;
     btn.addEventListener("click", () => {
       searchInput.value = item.word;
       searchQuery = item.word;
       clearSearchBtn.classList.remove("hidden");
-      switchTab("posts");
       renderPosts();
     });
     trendingWordsList.appendChild(btn);
   });
 }
 
-function renderRanking() {
-  const list = Object.values(allPosts)
-    .map((p) => ({
-      ...p,
-      likesCount: Object.keys(p.likes || {}).length
-    }))
-    .sort((a, b) => b.likesCount - a.likesCount || (b.createdAt || 0) - (a.createdAt || 0))
-    .slice(0, 5);
-
-  rankingList.innerHTML = "";
-  if (!list.length) {
-    rankingList.innerHTML = `<li class="muted">まだデータがありません</li>`;
-    return;
-  }
-
-  list.forEach((p) => {
-    const li = document.createElement("li");
-    li.innerHTML = `
-      <div class="ranking-item-title">#${p.postNumber || "-"} ${escapeHtml(p.title)}</div>
-      <div class="ranking-item-meta">♥ ${p.likesCount} ・ ${escapeHtml(allUsers[p.authorUid]?.displayName || "ユーザー")}</div>
-    `;
-    li.querySelector(".ranking-item-title").addEventListener("click", () => {
-      if (p.postNumber) location.hash = `#${p.postNumber}`;
-    });
-    rankingList.appendChild(li);
-  });
+function getFollowerCount(uid) {
+  return Object.values(allFollows).filter((map) => map && map[uid]).length;
+}
+function getFollowingCount(uid) {
+  return Object.keys(allFollows[uid] || {}).length;
 }
 
-// Profile / Account Info
-accountInfoBtn.addEventListener("click", () => {
-  if (!currentUser) return;
-  openProfileModal(currentUser.uid);
-});
+accountInfoBtn.addEventListener("click", () => currentUser && openProfileModal(currentUser.uid));
 
 function openProfileModal(uid) {
   viewingProfileUid = uid;
@@ -754,10 +494,10 @@ function renderProfileModal(uid) {
     .filter((p) => p.authorUid === uid)
     .sort((a, b) => (b.postNumber || b.createdAt || 0) - (a.postNumber || a.createdAt || 0));
 
-  profileModalTitle.textContent = isMe ? "Account Info（マイページ）" : `${user.displayName} さんのInfo`;
+  profileModalTitle.textContent = isMe ? "Account Info" : `${user.displayName} さんのInfo`;
   profileAvatar.src = user.photoURL || "";
   profileName.textContent = user.displayName || "ユーザー";
-  profileBio.textContent = user.bio || "自己紹介はまだありません。";
+  profileBio.textContent = user.bio || "自己紹介なし";
   profilePostCount.textContent = String(userPosts.length);
   profileFollowingCount.textContent = String(getFollowingCount(uid));
   profileFollowersCount.textContent = String(getFollowerCount(uid));
@@ -767,48 +507,75 @@ function renderProfileModal(uid) {
     profileEditForm.classList.remove("hidden");
     editDisplayName.value = user.displayName || "";
     editBio.value = user.bio || "";
-    profilePostsHeading.textContent = "自分の投稿一覧（編集・削除）";
+    profilePostsHeading.textContent = "自分の投稿一覧";
   } else {
     profileEditForm.classList.add("hidden");
     profilePostsHeading.textContent = "投稿一覧";
     const isFollowing = currentUser && Boolean(allFollows[currentUser.uid]?.[uid]);
-    const followBtn = document.createElement("button");
-    followBtn.className = `btn ${isFollowing ? "btn-secondary" : "btn-primary"}`;
-    followBtn.textContent = isFollowing ? "フォロー中（解除する）" : "フォローする";
-    followBtn.addEventListener("click", async () => {
-      if (!currentUser) return alert("フォローするにはGoogleログインが必要です。");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `btn ${isFollowing ? "btn-line" : "btn-accent"}`;
+    btn.textContent = isFollowing ? "フォロー解除" : "フォローする";
+    btn.addEventListener("click", async () => {
+      if (!currentUser || !db) return showNotice("フォローするにはGoogleログインが必要です。");
       const fRef = ref(db, `follows/${currentUser.uid}/${uid}`);
       if (isFollowing) await remove(fRef);
       else await set(fRef, true);
     });
-    profileActionWrap.appendChild(followBtn);
+    profileActionWrap.appendChild(btn);
   }
 
   profilePostsList.innerHTML = "";
   if (!userPosts.length) {
-    profilePostsList.innerHTML = `<p class="muted">まだ投稿はありません。</p>`;
+    profilePostsList.innerHTML = `<p class="muted">投稿はありません。</p>`;
   } else {
-    userPosts.forEach((post) => {
-      profilePostsList.appendChild(createPostCardElement(post, isMe, false));
-    });
+    userPosts.forEach((p) => profilePostsList.appendChild(createEntryElement(p, isMe, false)));
   }
 }
 
 profileEditForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!currentUser) return;
+  if (!currentUser || !db) return;
   await update(ref(db, `users/${currentUser.uid}`), {
     displayName: editDisplayName.value.trim(),
     bio: editBio.value.trim(),
     updatedAt: Date.now()
   });
-  alert("プロフィールを保存しました！");
+  showNotice("プロフィールを保存しました。");
 });
 
-function renderAll() {
-  renderPosts();
-  renderUsers();
-  renderTrends();
-  renderRanking();
-  syncRouteMode();
+if (firebaseReady) {
+  onAuthStateChanged(auth, async (user) => {
+    currentUser = user;
+    if (user) {
+      loginBtn.classList.add("hidden");
+      userControls.classList.remove("hidden");
+      headerAvatar.src = user.photoURL || "";
+      const uRef = ref(db, `users/${user.uid}`);
+      const snap = await get(uRef);
+      if (!snap.exists()) {
+        await set(uRef, { uid: user.uid, displayName: user.displayName || "ユーザー", photoURL: user.photoURL || "", bio: "", updatedAt: Date.now() });
+      } else {
+        await update(uRef, { photoURL: user.photoURL || snap.val().photoURL || "" });
+      }
+    } else {
+      loginBtn.classList.remove("hidden");
+      userControls.classList.add("hidden");
+    }
+    renderPosts();
+    if (!profileModal.classList.contains("hidden") && viewingProfileUid) renderProfileModal(viewingProfileUid);
+  });
+
+  onValue(ref(db, "posts"), (snap) => {
+    allPosts = snap.val() || {};
+    renderPosts();
+    renderDetailPage();
+    if (!profileModal.classList.contains("hidden") && viewingProfileUid) renderProfileModal(viewingProfileUid);
+  });
+  onValue(ref(db, "users"), (snap) => { allUsers = snap.val() || {}; renderPosts(); renderDetailPage(); });
+  onValue(ref(db, "follows"), (snap) => { allFollows = snap.val() || {}; });
+  onValue(ref(db, "trends"), (snap) => { allTrends = snap.val() || {}; renderTrends(); });
 }
+
+renderPosts();
+syncRouteMode();
