@@ -3,217 +3,163 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>雑談くん! (Created by Newsite Works)</title>
+  <title>ブログ君 - Newsite works</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- ヘッダー -->
-  <header class="site-header">
-    <div class="header-inner">
-      <div class="brand" id="homeBtn" title="一覧に戻る">
-        <h1>雑談くん!</h1>
-        <p class="brand-sub">(Created by Newsite Works)</p>
+  <div class="paper">
+    <header class="top-bar">
+      <div class="brand" id="homeBtn">
+        <span class="brand-kicker">Newsite works</span>
+        <h1>ブログ君</h1>
       </div>
 
-      <div class="header-actions">
-        <button id="loginBtn" class="btn btn-google">Googleでログイン</button>
+      <div class="auth-area">
+        <button type="button" id="loginBtn" class="btn btn-dark">Googleでログイン</button>
         <div id="userControls" class="user-controls hidden">
-          <button id="openPostModalBtn" class="btn btn-primary">＋ 投稿する</button>
-          <button id="accountInfoBtn" class="btn btn-secondary">
+          <button type="button" id="openPostModalBtn" class="btn btn-accent">書く</button>
+          <button type="button" id="accountInfoBtn" class="btn btn-line">
             <img id="headerAvatar" src="" alt="" class="avatar-xs" />
             Account Info
           </button>
-          <button id="logoutBtn" class="btn btn-ghost">ログアウト</button>
+          <button type="button" id="logoutBtn" class="btn btn-line">ログアウト</button>
         </div>
       </div>
-    </div>
-  </header>
+    </header>
 
-  <!-- メイン -->
-  <main class="container">
-    <!-- 専用データページ（#1, #2... で開いたときに表示） -->
+    <p id="statusNotice" class="status-notice hidden"></p>
+
+    <!-- #1 などの専用データページ -->
     <section id="detailSection" class="detail-section hidden">
-      <div class="detail-toolbar">
-        <button id="backToListBtn" class="btn btn-secondary">← 雑談くん! 一覧に戻る</button>
-        <div class="detail-toolbar-actions">
-          <button id="copyUrlBtn" class="btn btn-ghost">URLをコピー</button>
-          <button id="copyDataBtn" class="btn btn-primary">公開データをコピー</button>
+      <div class="detail-nav">
+        <button type="button" id="backToListBtn" class="btn btn-line">← 一覧へ戻る</button>
+        <div class="detail-nav-right">
+          <button type="button" id="copyUrlBtn" class="btn btn-line">URLコピー</button>
+          <button type="button" id="copyDataBtn" class="btn btn-accent">データコピー</button>
         </div>
       </div>
       <div id="detailCardWrap"></div>
     </section>
 
-    <!-- 一覧モード -->
-    <div id="mainFeedWrap" class="feed-stack">
-      <!-- 検索エリア -->
-      <section class="search-section card">
-        <div class="search-bar">
-          <input
-            type="text"
-            id="searchInput"
-            placeholder="記事・#番号・ハッシュタグ・ユーザー名で検索..."
-            autocomplete="off"
-          />
-          <button id="searchBtn" class="btn btn-primary">検索</button>
-          <button id="clearSearchBtn" class="btn btn-ghost hidden">クリア</button>
-        </div>
-        <div class="search-tabs">
-          <button class="tab-btn active" data-tab="posts">記事一覧</button>
-          <button class="tab-btn" data-tab="users">ユーザー検索</button>
+    <!-- メイン（検索・急上昇ワード・記事一覧） -->
+    <div id="mainFeedWrap">
+      <section class="search-box">
+        <input
+          type="text"
+          id="searchInput"
+          placeholder="キーワード・#番号・ハッシュタグで検索..."
+          autocomplete="off"
+        />
+        <button type="button" id="searchBtn" class="btn btn-dark">検索</button>
+        <button type="button" id="clearSearchBtn" class="btn btn-line hidden">クリア</button>
+      </section>
+
+      <section class="trends-strip">
+        <span class="trends-label">急上昇ワード</span>
+        <div id="trendingWordsList" class="trends-chips">
+          <span class="muted">まだありません</span>
         </div>
       </section>
 
-      <!-- 急上昇ワード -->
-      <section class="trending-words card">
-        <div class="section-title-row">
-          <h2>急上昇ワード</h2>
-        </div>
-        <div id="trendingWordsList" class="tag-list">
-          <span class="muted">まだデータがありません</span>
-        </div>
+      <section class="feed-head">
+        <h2 id="feedHeading">記事一覧</h2>
+        <span id="postCount" class="count-text">0件</span>
       </section>
 
-      <div class="content-grid">
-        <!-- 一覧エリア -->
-        <section class="feed-area">
-          <div id="postsSection">
-            <div class="section-title-row">
-              <h2 id="feedHeading">最新の雑談</h2>
-              <span id="postCount" class="badge">0件</span>
-            </div>
-            <div id="postsList" class="posts-list">
-              <p class="muted">読み込み中...</p>
-            </div>
-          </div>
-
-          <div id="usersSection" class="hidden">
-            <div class="section-title-row">
-              <h2>ユーザー一覧</h2>
-              <span id="userCount" class="badge">0人</span>
-            </div>
-            <div id="usersList" class="users-list">
-              <p class="muted">読み込み中...</p>
-            </div>
-          </div>
-        </section>
-
-        <!-- サイドバー：急上昇ランキング -->
-        <aside class="sidebar">
-          <section class="card">
-            <div class="section-title-row">
-              <h2>急上昇ランキング</h2>
-            </div>
-            <ol id="rankingList" class="ranking-list">
-              <li class="muted">まだデータがありません</li>
-            </ol>
-          </section>
-
-          <section class="card info-card">
-            <h3>ご利用ガイド</h3>
-            <ul>
-              <li><strong>専用ページ：</strong><code>#1</code> のように開くと単体データページを表示</li>
-              <li><strong>古参バッジ：</strong><code>#1〜#10</code> は初期メンバー（古参）表示</li>
-              <li><strong>未ログイン：</strong>閲覧のみ / <strong>ログイン後：</strong>投稿・編集・削除・フォロー</li>
-            </ul>
-          </section>
-        </aside>
-      </div>
+      <section id="postsList" class="posts-stack">
+        <p class="muted">読み込み中...</p>
+      </section>
     </div>
-  </main>
 
-  <!-- フッター -->
-  <footer class="site-footer">
-    <p class="footer-line-1">Newsite works</p>
-    <p class="footer-line-2">created by</p>
-    <p class="footer-line-3">雑談くん!</p>
-  </footer>
+    <footer class="signature-footer">
+      <p class="sig-org">Newsite works</p>
+      <p class="sig-by">created by</p>
+      <p class="sig-name">ブログ君</p>
+    </footer>
+  </div>
 
   <!-- 投稿・編集モーダル -->
   <div id="postModal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal-content">
-      <div class="modal-header">
+    <div class="modal-panel">
+      <div class="modal-top">
         <h2 id="postModalTitle">新規投稿</h2>
-        <button class="close-btn" data-close="postModal">&times;</button>
+        <button type="button" class="icon-close" data-close="postModal">&times;</button>
       </div>
       <form id="postForm">
         <input type="hidden" id="editPostId" />
         <label>
           タイトル
-          <input type="text" id="postTitle" maxlength="80" placeholder="例：はじめの雑談！" required />
+          <input type="text" id="postTitle" maxlength="80" required />
         </label>
         <label>
-          本文（#タグ で急上昇ワードに記録されます）
-          <textarea id="postBody" rows="5" maxlength="2000" placeholder="気軽に書いてね！ #雑談 #初期" required></textarea>
+          本文（#タグ で急上昇ワードに記録）
+          <textarea id="postBody" rows="5" maxlength="2000" required></textarea>
         </label>
         <label>
-          公開データ（JSON・メモ・数値など任意）
-          <textarea id="publicData" rows="3" maxlength="2000" placeholder='例：{"memo":"古参ログ","score":100}'></textarea>
+          公開データ（任意）
+          <textarea id="publicData" rows="3" maxlength="2000" placeholder='{"note":"初期ログ"}'></textarea>
         </label>
-        <div class="media-inputs">
-          <label>
-            メディアの種類
-            <select id="mediaType">
-              <option value="none">なし（テキストのみ）</option>
-              <option value="image">画像（URL または ファイル選択）</option>
-              <option value="audio">音声（URL）</option>
-              <option value="video">動画（URL）</option>
-            </select>
-          </label>
-          <label id="mediaUrlWrap" class="hidden">
-            メディアURL（https://...）
-            <input type="url" id="mediaUrl" placeholder="https://example.com/media.mp4" />
-          </label>
-          <label id="imageFileWrap" class="hidden">
-            または軽い画像ファイルを選択（350KB以下推奨）
-            <input type="file" id="imageFileInput" accept="image/*" />
-          </label>
-        </div>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-ghost" data-close="postModal">キャンセル</button>
-          <button type="submit" class="btn btn-primary">公開する</button>
+        <label>
+          メディア
+          <select id="mediaType">
+            <option value="none">なし</option>
+            <option value="image">画像（URL または ファイル）</option>
+            <option value="audio">音声（URL）</option>
+            <option value="video">動画（URL）</option>
+          </select>
+        </label>
+        <label id="mediaUrlWrap" class="hidden">
+          メディアURL
+          <input type="url" id="mediaUrl" placeholder="https://..." />
+        </label>
+        <label id="imageFileWrap" class="hidden">
+          画像ファイル（350KB以下推奨）
+          <input type="file" id="imageFileInput" accept="image/*" />
+        </label>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-line" data-close="postModal">キャンセル</button>
+          <button type="submit" class="btn btn-accent">公開する</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Account Info / ユーザーInfo モーダル -->
+  <!-- Account Info / 投稿者Info モーダル -->
   <div id="profileModal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal-content modal-lg">
-      <div class="modal-header">
+    <div class="modal-panel modal-wide">
+      <div class="modal-top">
         <h2 id="profileModalTitle">Account Info</h2>
-        <button class="close-btn" data-close="profileModal">&times;</button>
+        <button type="button" class="icon-close" data-close="profileModal">&times;</button>
       </div>
 
-      <div class="profile-head">
+      <div class="profile-summary">
         <img id="profileAvatar" src="" alt="" class="avatar-lg" />
-        <div class="profile-meta">
-          <h3 id="profileName">ユーザー名</h3>
-          <p id="profileBio" class="muted">自己紹介はまだありません。</p>
-          <div class="profile-stats">
+        <div>
+          <h3 id="profileName">ユーザー</h3>
+          <p id="profileBio" class="muted">自己紹介なし</p>
+          <div class="profile-nums">
             <span>投稿 <strong id="profilePostCount">0</strong></span>
             <span>フォロー中 <strong id="profileFollowingCount">0</strong></span>
             <span>フォロワー <strong id="profileFollowersCount">0</strong></span>
           </div>
-          <div id="profileActionWrap" class="profile-actions"></div>
+          <div id="profileActionWrap"></div>
         </div>
       </div>
 
-      <form id="profileEditForm" class="profile-edit-form hidden">
+      <form id="profileEditForm" class="profile-edit hidden">
         <label>
           表示名
           <input type="text" id="editDisplayName" maxlength="30" required />
         </label>
         <label>
           自己紹介
-          <textarea id="editBio" rows="2" maxlength="200" placeholder="ひとこと自己紹介..."></textarea>
+          <textarea id="editBio" rows="2" maxlength="200"></textarea>
         </label>
-        <button type="submit" class="btn btn-primary">プロフィールを保存</button>
+        <button type="submit" class="btn btn-dark">保存</button>
       </form>
 
-      <div class="profile-posts">
-        <h3 id="profilePostsHeading">投稿一覧</h3>
-        <div id="profilePostsList" class="posts-list"></div>
-      </div>
+      <h3 class="sub-heading" id="profilePostsHeading">投稿一覧</h3>
+      <div id="profilePostsList" class="posts-stack"></div>
     </div>
   </div>
 
